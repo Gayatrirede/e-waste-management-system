@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart E-Waste Management | AI & IoT Dashboard</title>
+    
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+    
+    <style>
+        :root {
+            --primary: #2e7d32; --secondary: #4caf50; --bg: #f4f7f6;
+            --dark: #333; --white: #ffffff; --danger: #d32f2f; --warning: #fbc02d;
+            --info: #04ea32;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background: var(--bg); color: var(--dark); overflow-x: hidden; }
+
+        /* Navigation & Sidebar */
+        .sidebar { width: 260px; height: 100vh; background: var(--primary); color: white; position: fixed; left: -260px; transition: 0.3s; z-index: 1000; padding-top: 20px; box-shadow: 4px 0 10px rgba(0,0,0,0.1); }
+        .sidebar.active { left: 0; }
+        .sidebar h2 { text-align: center; margin-bottom: 30px; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 10px; }
+        .sidebar a { padding: 15px 25px; display: block; color: white; text-decoration: none; transition: 0.2s; cursor: pointer; }
+        .sidebar a:hover { background: var(--secondary); padding-left: 35px; }
+
+        .top-bar { background: var(--white); padding: 15px 30px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 2px 5px rgba(0,0,0,0.05); position: sticky; top: 0; z-index: 999; }
+
+        /* Page Transitions */
+        .page { display: none; padding: 30px; max-width: 1200px; margin: auto; animation: fadeIn 0.4s ease; }
+        .page.active { display: block; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* UI Components */
+        .card { background: var(--white); padding: 25px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); margin-bottom: 25px; border-top: 4px solid transparent; }
+        .hero-btn { background: var(--primary); color: white; padding: 12px 28px; border: none; border-radius: 6px; cursor: pointer; font-size: 1rem; font-weight: 600; transition: 0.3s; }
+        .hero-btn:hover { background: var(--secondary); transform: translateY(-2px); }
+
+        input, select, textarea { width: 100%; padding: 12px; margin: 10px 0; border: 1px solid #ddd; border-radius: 6px; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 25px; }
+
+        /* Real-Time Bin Visuals */
+        .bin-container { width: 100%; height: 30px; background: #eee; border-radius: 20px; overflow: hidden; margin: 15px 0; border: 1px solid #ddd; }
+        .bin-fill { height: 100%; transition: 0.8s cubic-bezier(0.4, 0, 0.2, 1); text-align: center; color: white; font-size: 0.9rem; line-height: 30px; font-weight: bold; background: var(--primary); }
+
+        /* Status Badges */
+        .status-pill { padding: 6px 12px; border-radius: 20px; font-size: 0.85rem; font-weight: 700; display: inline-block; }
+        .status-full { background: #ffebee; color: var(--danger); border: 1px solid var(--danger); }
+        .status-half { background: #fffde7; color: #f57f17; border: 1px solid var(--warning); }
+        .status-available { background: #e8f5e9; color: var(--primary); border: 1px solid var(--primary); }
+
+        /* AI Webcam Styling */
+        #webcam-container { width: 100%; max-width: 450px; margin: 0 auto; aspect-ratio: 1/1; background: #111; border-radius: 12px; overflow: hidden; border: 4px solid var(--primary); position: relative; }
+        #webcam-container canvas { width: 100% !important; height: auto !important; }
+        
+        /* Alert Banner */
+        .alert-banner { background: var(--danger); color: white; padding: 15px; border-radius: 8px; margin-bottom: 20px; display: flex; align-items: center; gap: 15px; animation: pulse 2s infinite; }
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.02); } 100% { transform: scale(1); } }
+
+        .notif-badge { position: absolute; top: -8px; right: -8px; background: var(--danger); color: white; border-radius: 50%; padding: 3px 7px; font-size: 0.7rem; border: 2px solid white; }
+        .notif-item { padding: 12px; border-bottom: 1px solid #eee; transition: 0.2s; }
+        .notif-item:hover { background: #f9f9f9; }
+    </style>
+</head>
+<body>
+
+    <nav class="sidebar" id="sidebar">
+        <h2>Smart E-Waste</h2>
+        <a onclick="showPage('home-page')"><i class="fas fa-home"></i> Home</a>
+        <a onclick="showPage('customer-dash')"><i class="fas fa-user"></i> Customer Dashboard</a>
+        <a onclick="showPage('admin-dash')"><i class="fas fa-user-shield"></i> Admin Dashboard</a>
+        <a onclick="showPage('ai-page')"><i class="fas fa-robot"></i> AI Classification</a>
+        <a onclick="logout()"><i class="fas fa-sign-out-alt"></i> Logout</a>
+    </nav>
+
+    <div class="top-bar">
+        <div style="display:flex; align-items:center; gap: 15px;">
+            <i class="fas fa-bars" style="cursor:pointer; font-size: 1.4rem;" onclick="toggleSidebar()"></i>
+            <h3 id="app-title" style="color: var(--primary);">GreenCycle AI</h3>
+        </div>
+        <div style="display:flex; align-items:center; gap:20px;">
+            <div id="admin-bell" style="position: relative; cursor: pointer; display: none;" onclick="toggleNotifPanel()">
+                <i class="fas fa-bell" style="font-size: 1.5rem; color: var(--dark);"></i>
+                <span id="notif-badge" class="notif-badge">0</span>
+            </div>
+            <div id="user-display" style="font-weight:600; color: var(--primary);"><i class="fas fa-circle-user"></i> Guest</div>
+        </div>
+    </div>
+
+    <section id="home-page" class="page active">
+        <div style="text-align: center; padding-top: 80px;">
+            <h1 style="font-size: 3rem; color: var(--primary);">Eco-Friendly E-Waste Management</h1>
+            <p style="font-size: 1.2rem; color: #666; margin: 20px 0;">Identify, Sort, and Schedule Pickups using Artificial Intelligence.</p>
+            <button class="hero-btn" onclick="showPage('login-page')">Get Started</button>
+        </div>
+    </section>
+
+    <section id="login-page" class="page">
+        <div class="card" style="max-width: 420px; margin: 50px auto;">
+            <h2 style="margin-bottom: 20px;">System Login</h2>
+            <label>Name</label>
+            <input type="text" id="username" placeholder="Enter your name">
+            <label>Role</label>
+            <select id="role-select">
+                <option value="customer">I am a Customer</option>
+                <option value="admin">I am an Admin</option>
+            </select>
+            <button class="hero-btn" style="width: 100%; margin-top: 10px;" onclick="login()">Enter Dashboard</button>
+        </div>
+    </section>
+
+    <section id="customer-dash" class="page">
+        <h2 style="margin-bottom: 20px;">Customer Dashboard</h2>
+        <div class="grid">
+            <div class="card">
+                <h3><i class="fas fa-truck"></i> Schedule a Pickup</h3>
+                <form id="pickupForm" onsubmit="event.preventDefault(); bookPickup();">
+                    <input type="text" id="custName" placeholder="Full Name" required>
+                    <input type="text" id="custAddr" placeholder="Complete Address" required>
+                    <input type="date" id="pickupDate" required>
+                    <select id="wasteType">
+                        <option value="Smartphones/Laptops">Smartphones / Laptops</option>
+                        <option value="Cables/Chargers">Cables / Chargers</option>
+                        <option value="Batteries">Batteries</option>
+                    </select>
+                    <button type="submit" class="hero-btn" style="width: 100%;">Book Request</button>
+                </form>
+            </div>
+<div class="card">
+    <div style="display: flex; justify-content: space-between;">
+        <h3><i class="fas fa-trash"></i> Nearby Smart Bin</h3>
+        <span id="cust-bin-status" class="status-pill status-available">AVAILABLE</span>
+    </div>
+    <div class="bin-container">
+        <div id="cust-bin-fill" class="bin-fill" style="width: 0%;">0%</div>
+    </div>
+    <small id="cust-dist-text">Distance: -- cm</small>
+</div>
+        </div>
+    </section>
+
+    <section id="admin-dash" class="page">
+        <h2 style="margin-bottom: 20px;">Administrator Panel</h2>
+        
+        <div id="admin-alert-banner" class="alert-banner" style="display: none;">
+            <i class="fas fa-exclamation-triangle fa-2x"></i>
+            <div>
+                <strong>BIN IS FULL!</strong><br>
+                Capacity reached at Bin #EW-402. Dispatch collection team immediately.
+            </div>
+        </div>
+
+        <div id="notif-panel" class="card" style="display: none;">
+            <div style="display:flex; justify-content: space-between; align-items:center; margin-bottom: 15px;">
+                <h4 style="color: var(--primary);"><i class="fas fa-bell"></i> System Notifications</h4>
+                <button onclick="clearNotifications()" style="background:none; border:none; color:var(--danger); cursor:pointer;">Clear All</button>
+            </div>
+            <div id="notif-list"></div>
+        </div>
+
+        <div class="grid">
+           <div class="card">
+    <h3>Global Bin Load</h3>
+    <div class="bin-container">
+        <div id="admin-bin-fill" class="bin-fill" style="width: 0%;">0%</div>
+    </div>
+    <p id="admin-status-text">Status: Checking hardware...</p>
+</div>
+            
+            <div class="card">
+                <h3>System Health</h3>
+                <p><i class="fas fa-wifi" style="color: var(--secondary);"></i> ESP32: <span id="esp-link">Connected</span></p>
+                <p><i class="fas fa-brain" style="color: var(--info);"></i> AI Engine: Online</p>
+            </div>
+        </div>
+
+        <div class="card">
+            <h3>Master Pickup Database</h3>
+            <table style="width:100%; border-collapse: collapse; margin-top: 15px;" id="adminTable">
+                <thead style="background: #f4f4f4;"><tr style="text-align: left;"><th style="padding:12px;">Customer</th><th>Address</th><th>Date</th><th>Type</th><th>Actions</th></tr></thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </section>
+
+    <section id="ai-page" class="page">
+        <div style="text-align: center;">
+            <h2 style="margin-bottom: 10px;">AI E-Waste Classifier</h2>
+            <div class="card" style="margin-top: 20px;">
+                <div id="webcam-container">
+                    <div style="color:white; margin-top: 180px;"><i class="fas fa-camera fa-3x"></i><br>Camera Idle</div>
+                </div>
+                <div class="prediction-text" id="label-container" style="font-size: 2rem; font-weight: 800; margin: 15px 0;">Waiting...</div>
+                
+                <div id="confidence-box" style="display:none; max-width: 400px; margin: auto;">
+                    <div class="bin-container"><div id="conf-fill" class="bin-fill" style="background: var(--info); width: 0%;"></div></div>
+                    <small id="conf-text">0% Confidence Match</small>
+                </div>
+                <br>
+                <button id="ai-btn" class="hero-btn" onclick="initAI()">Start AI Camera</button>
+            </div>
+        </div>
+    </section>
+
+    <script>
+        // --- CONFIGURATION ---
+        const MODEL_URL = "https://teachablemachine.withgoogle.com/models/8ueX5inSv/";
+        const ESP32_IP = "http://10.118.69.1"; 
+        let model, webcam, lastStatus = null;
+        let lastBinAlerted = false;
+        let requests = JSON.parse(localStorage.getItem('ewaste_requests')) || [];
+
+        // --- NAVIGATION ---
+        function showPage(pageId) {
+            document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+            document.getElementById(pageId).classList.add('active');
+            toggleSidebar(false);
+            if(pageId === 'admin-dash') renderAdminTable();
+        }
+
+        function toggleSidebar(state) {
+            const sidebar = document.getElementById('sidebar');
+            state === false ? sidebar.classList.remove('active') : sidebar.classList.toggle('active');
+        }
+
+        // --- AUTH ---
+        function login() {
+            const user = document.getElementById('username').value;
+            const role = document.getElementById('role-select').value;
+            if(!user) return alert("Enter your name");
+            document.getElementById('user-display').innerHTML = `<i class="fas fa-user-circle"></i> ${user}`;
+            document.getElementById('admin-bell').style.display = role === 'admin' ? 'block' : 'none';
+            showPage(role === 'admin' ? 'admin-dash' : 'customer-dash');
+        }
+
+        function logout() { location.reload(); }
+
+      async function pollESP32() {
+    try {
+        const response = await fetch(`${ESP32_IP}/status`);
+        const data = await response.json();
+        
+        const percent = data.fillPercentage;
+        const status = data.binStatus;
+        const distance = data.distance;
+
+        // --- 1. UPDATE ADMIN DASHBOARD ELEMENTS ---
+        const adminFill = document.getElementById('admin-bin-fill');
+        const adminText = document.getElementById('admin-status-text');
+        
+        if (adminFill) {
+            adminFill.style.width = percent + "%";
+            adminFill.innerText = percent + "%";
+            adminFill.style.background = percent >= 85 ? "var(--danger)" : (percent >= 45 ? "var(--warning)" : "var(--primary)");
+        }
+        if (adminText) {
+            adminText.innerText = percent >= 85 ? "Status: CRITICAL - BIN FULL" : (percent >= 45 ? "Status: Moderate Load" : "Status: Normal Operating Level");
+        }
+
+        // --- 2. UPDATE CUSTOMER DASHBOARD ELEMENTS (Crucial for your screenshot!) ---
+        const custFill = document.getElementById('cust-bin-fill');
+        const custDist = document.getElementById('cust-dist-text');
+        
+        if (custFill) {
+            custFill.style.width = percent + "%";
+            custFill.innerText = percent + "%";
+        }
+        if (custDist) {
+            custDist.innerText = `Distance: ${distance} cm`;
+        }
+
+        // --- 3. TRIGGER ADMIN NOTIFICATION ---
+        const alertBanner = document.getElementById('admin-alert-banner');
+        if (status === "FULL") {
+            if (alertBanner) alertBanner.style.display = "flex";
+            if (!lastBinAlerted) {
+                addNotification("🚨 ALERT: Bin #EW-402 is FULL. Immediate collection required!");
+                lastBinAlerted = true;
+            }
+        } else {
+            if (alertBanner) alertBanner.style.display = "none";
+            lastBinAlerted = false;
+        }
+
+        // --- 4. HEALTH STATUS ---
+        const healthLink = document.getElementById('esp-link');
+        if (healthLink) {
+            healthLink.innerText = "Connected";
+            healthLink.style.color = "var(--secondary)";
+        }
+
+    } catch (err) {
+        const healthLink = document.getElementById('esp-link');
+        if (healthLink) {
+            healthLink.innerText = "Disconnected";
+            healthLink.style.color = "var(--danger)";
+        }
+        console.error("Hardware sync failed:", err);
+    }
+}
+           
+        setInterval(pollESP32, 1500);
+
+        function addNotification(msg) {
+            const list = document.getElementById('notif-list');
+            const badge = document.getElementById('notif-badge');
+            const time = new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+            
+            const item = `<div class="notif-item">
+                <small style="color:var(--danger); font-weight:bold;">${time}</small>
+                <p style="font-size:0.9rem; margin-top:3px;">${msg}</p>
+            </div>`;
+            
+            list.insertAdjacentHTML('afterbegin', item);
+            badge.innerText = parseInt(badge.innerText) + 1;
+        }
+
+        // --- AI CLASSIFICATION ---
+        async function initAI() {
+            const btn = document.getElementById('ai-btn');
+            btn.disabled = true; btn.innerText = "Loading Model...";
+            try {
+                model = await tmImage.load(MODEL_URL + "model.json", MODEL_URL + "metadata.json");
+                webcam = new tmImage.Webcam(450, 450, true);
+                await webcam.setup(); await webcam.play();
+                document.getElementById('webcam-container').innerHTML = '';
+                document.getElementById('webcam-container').appendChild(webcam.canvas);
+                document.getElementById('confidence-box').style.display = 'block';
+                btn.style.display = 'none';
+                window.requestAnimationFrame(loopAI);
+            } catch (e) { alert("Camera Error"); btn.disabled = false; }
+        }
+
+        async function loopAI() { webcam.update(); await predict(); window.requestAnimationFrame(loopAI); }
+
+        async function predict() {
+    const prediction = await model.predict(webcam.canvas);
+    let top = { className: "", probability: 0 };
+    
+    // Find the class with highest probability
+    prediction.forEach(p => { 
+        if(p.probability > top.probability) top = p; 
+    });
+
+    const label = document.getElementById('label-container');
+    const prob = (top.probability * 100).toFixed(0);
+    
+    // 1. IMPROVED CLASSIFICATION LOGIC
+    // We check if the highest prediction is e-waste
+    // Make sure your Teachable Machine label for E-Waste doesn't contain "not"
+    let isEWaste = false;
+    if (top.className) {
+        const name = top.className.toLowerCase();
+        // Adjust "e" to match your specific Teachable Machine label if needed
+        if (name.includes("e") && !name.includes("not")) {
+            isEWaste = true;
+        }
+    }
+
+    // Update UI
+    label.innerText = top.className;
+    label.style.color = isEWaste ? "var(--primary)" : "var(--danger)";
+    document.getElementById('conf-fill').style.width = prob + "%";
+    document.getElementById('conf-text').innerText = prob + "% Confidence Match";
+
+    // 2. TRIGGER HARDWARE (ONLY ON CHANGE)
+    if (lastStatus !== isEWaste) {
+        lastStatus = isEWaste;
+        
+        // Match the ESP32 endpoints: /green or /yellow
+        const endpoint = isEWaste ? "/green" : "/yellow";
+        
+        console.log("Status Changed! Sending to ESP32:", endpoint);
+
+        fetch(`${ESP32_IP}${endpoint}`)
+            .then(() => console.log("ESP32 Response Received:", endpoint))
+            .catch(err => console.warn("Is ESP32 IP correct?", ESP32_IP, err));
+    }
+}
+
+        // --- DATABASE HELPERS ---
+        function bookPickup() {
+            const newReq = {
+                id: Date.now(),
+                user: document.getElementById('custName').value,
+                address: document.getElementById('custAddr').value,
+                date: document.getElementById('pickupDate').value,
+                type: document.getElementById('wasteType').value
+            };
+            requests.push(newReq);
+            localStorage.setItem('ewaste_requests', JSON.stringify(requests));
+            alert("Pickup Scheduled!");
+            document.getElementById('pickupForm').reset();
+        }
+
+        function renderAdminTable() {
+            const tbody = document.querySelector('#adminTable tbody');
+            tbody.innerHTML = requests.map(r => `<tr><td style="padding:12px;">${r.user}</td><td>${r.address}</td><td>${r.date}</td><td>${r.type}</td><td><button onclick="removeReq(${r.id})" style="border:none; cursor:pointer;">❌</button></td></tr>`).join('');
+        }
+
+        function removeReq(id) {
+            requests = requests.filter(r => r.id !== id);
+            localStorage.setItem('ewaste_requests', JSON.stringify(requests));
+            renderAdminTable();
+        }
+
+        function toggleNotifPanel() {
+            const panel = document.getElementById('notif-panel');
+            panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+            document.getElementById('notif-badge').innerText = "0";
+        }
+    </script>
+</body>
+</html>
